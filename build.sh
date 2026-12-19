@@ -31,6 +31,8 @@ apply_patch_file native/libvirt-12.10.0 libvirt
 apply_patch_file libvirt_python-12.10.0 libvirt-python
 apply_patch_file libosinfo-1.12.0 libosinfo
 apply_patch_file virt-manager-5.1.0 windows
+apply_patch_file virt-manager-5.1.0 console
+cp "$root/libsshconsole.py" virt-manager-5.1.0/virtManager/details/
 cd virt-manager-5.1.0
 mkdir -p data/hicolor
 cp -r data/icons/. data/hicolor/

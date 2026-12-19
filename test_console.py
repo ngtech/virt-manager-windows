@@ -1,0 +1,155 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
+"""Local-only integration tests. The SSH fixture echoes bytes instead of dialing a VM."""
+
+import os
+from contextlib import suppress
+from pathlib import Path
+import socket
+import tempfile
+import threading
+from types import SimpleNamespace
+import unittest
+from unittest.mock import patch
+from urllib.parse import urlencode
+
+import paramiko
+
+import libsshconsole
+
+
+class DisplayServer(paramiko.ServerInterface):
+    def __init__(self, client_key):
+        self.client_key = client_key
+        self.destinations = []
+        self.headers = {}
+
+    def get_allowed_auths(self, username):
+        return "publickey"
+
+    def check_auth_publickey(self, username, key):
+        if username == "viewer" and key == self.client_key:
+            return paramiko.AUTH_SUCCESSFUL
+        return paramiko.AUTH_FAILED
+
+    def check_channel_direct_tcpip_request(self, chanid, origin, destination):
+        self.destinations.append(destination)
+        if destination == ("127.0.0.1", 5901):
+            return paramiko.OPEN_SUCCEEDED
+        return paramiko.OPEN_FAILED_ADMINISTRATIVELY_PROHIBITED
+
+
+def echo(channel, headers):
+    # A viewer can shut down its entire transport during channel cleanup.
+    with suppress(EOFError, ConnectionError), channel:
+        while True:
+            data = channel.recv(32768)
+            if not data:
+                return
+            if channel.get_id() not in headers:
+                headers[channel.get_id()] = data[:4]
+            if headers[channel.get_id()] != b"REDQ":
+                channel.sendall(data)
+
+
+def serve(listener, hostkey, server):
+    with listener.accept()[0] as peer, paramiko.Transport(peer) as transport:
+        transport.add_server_key(hostkey)
+        transport.start_server(server=server)
+        while transport.is_active():
+            channel = transport.accept(0.1)
+            if channel:
+                threading.Thread(target=echo, args=(channel, server.headers), daemon=True).start()
+
+
+class ForwardingTest(unittest.TestCase):
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        home = Path(directory.name)
+        listener = socket.create_server(("127.0.0.1", 0))
+        self.addCleanup(listener.close)
+        port = listener.getsockname()[1]
+        hostkey = paramiko.RSAKey.generate(2048)
+        client = paramiko.RSAKey.generate(2048)
+        keyfile = home / "testkey"
+        client.write_private_key_file(str(keyfile), password="fixture")
+        self.known = home / "known_hosts"
+        self.known.write_text(f"[127.0.0.1]:{port} ssh-rsa {hostkey.get_base64()}\n")
+        self.server = DisplayServer(client)
+        threading.Thread(target=serve, args=(listener, hostkey, self.server), daemon=True).start()
+        query = urlencode(dict(keyfile=str(keyfile), known_hosts=str(self.known)))
+        self.info = SimpleNamespace(console_uri=f"qemu+libssh://viewer@127.0.0.1:{port}/system?{query}",
+                                    gaddr="127.0.0.1", gport="5901")
+        self.tunnel = libsshconsole.LibSSHConsole(self.info)
+        self.addCleanup(self.stop_tunnel)
+
+    def stop_tunnel(self):
+        self.tunnel.close_all()
+        if self.tunnel.worker:
+            self.tunnel.worker.join(3)
+            self.assertFalse(self.tunnel.worker.is_alive())
+
+    def viewer(self):
+        stream = socket.socket(fileno=self.tunnel.open_new())
+        stream.settimeout(8)
+        self.addCleanup(stream.close)
+        return stream
+
+    @patch.object(libsshconsole, "_ask", return_value=b"fixture")
+    def test_multiple_channels(self, ask):
+        one, two = self.viewer(), self.viewer()
+        one.sendall(b"test")
+        two.sendall(b"inputs")
+        self.assertEqual(one.recv(4), b"test", self.tunnel.error)
+        self.assertEqual(two.recv(6), b"inputs", self.tunnel.error)
+        one.close()
+        payload = os.urandom(180000)
+        two.sendall(payload)
+        data = bytearray()
+        while len(data) < len(payload):
+            chunk = two.recv(65536)
+            self.assertTrue(chunk, self.tunnel.error)
+            data.extend(chunk)
+        self.assertEqual(data, payload)
+        self.assertEqual(self.server.destinations, [("127.0.0.1", 5901)] * 2)
+        ask.assert_called_once()
+        self.stop_tunnel()
+        self.assertEqual(two.recv(1), b"")
+
+    @patch.object(libsshconsole, "_ask", return_value=b"fixture")
+    def test_spice_header(self, ask):
+        import gi
+        gi.require_version("SpiceClientGLib", "2.0")
+        from gi.repository import GLib, SpiceClientGLib
+
+        session = SpiceClientGLib.Session.new()
+        self.addCleanup(session.disconnect)
+        self.assertTrue(session.open_fd(self.tunnel.open_new()))
+        loop = GLib.MainLoop()
+        attempts = 0
+
+        def check_header():
+            nonlocal attempts
+            attempts += 1
+            if self.server.headers or attempts > 160:
+                loop.quit()
+                return False
+            return True
+
+        GLib.timeout_add(25, check_header)
+        loop.run()
+        self.assertIn(b"REDQ", self.server.headers.values(), self.tunnel.error)
+
+    @patch.object(libsshconsole, "_ask")
+    def test_unknown_host(self, ask):
+        self.known.write_text("")
+        with self.assertLogs("libsshconsole", level="ERROR"):
+            stream = self.viewer()
+            self.assertEqual(stream.recv(1), b"")
+        self.assertIn("host key", self.tunnel.error)
+        ask.assert_not_called()
+        self.assertFalse(self.server.destinations)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -1,0 +1,45 @@
+--- a/virtManager/details/sshtunnels.py
++++ b/virtManager/details/sshtunnels.py
+@@ -31,6 +31,7 @@
+         self.glistentype = gdev.get_first_listen_type()
+ 
+         self.transport = conn.get_uri_transport()
++        self.console_uri = conn.get_uri() if self.transport == "libssh" else None
+         self.connuser = conn.get_uri_username()
+ 
+         self._connhost = conn.get_uri_hostname() or "localhost"
+@@ -58,6 +59,8 @@
+     def need_tunnel(self):
+         if not self._is_listen_localhost():
+             return False
++        if self.transport == "libssh":
++            return not self.gsocket and 0 < int(self.gport or 0) <= 65535
+         return self.transport == "ssh"
+ 
+     def bad_config(self):
+--- a/virtManager/details/viewers.py
++++ b/virtManager/details/viewers.py
+@@ -77,7 +77,12 @@
+         self._display = None
+         self._vm = vm
+         self._ginfo = ginfo
+-        self._tunnels = SSHTunnels(self._ginfo)
++        if ginfo.transport == "libssh" and ginfo.need_tunnel():
++            from .libsshconsole import LibSSHConsole
++
++            self._tunnels = LibSSHConsole(ginfo)
++        else:
++            self._tunnels = SSHTunnels(ginfo)
+         self._keyboard_grab = False
+         self._desktop_resolution = (0, 0)
+ 
+--- a/virtManager/details/meson.build
++++ b/virtManager/details/meson.build
+@@ -5,6 +5,7 @@
+   'serialcon.py',
+   'snapshots.py',
+   'sshtunnels.py',
++  'libsshconsole.py',
+   'viewers.py',
+ )
+ 
