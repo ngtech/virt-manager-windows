@@ -1,0 +1,20 @@
+--- a/libvirt-qemu-override.c
++++ b/libvirt-qemu-override.c
+@@ -21,7 +21,7 @@
+ #include "typewrappers.h"
+ #include "libvirt-utils.h"
+ #include "libvirt-qemu.h"
+-#ifndef __CYGWIN__
++#if !defined(__CYGWIN__) && !defined(_WIN32)
+ # include <fcntl.h>
+ #endif
+ 
+@@ -386,7 +386,7 @@
+         const char *mode = "r+b";
+ 
+         /* Since FD passing works only on UNIX-like systems, we can do this. */
+-#ifndef __CYGWIN__
++#if !defined(__CYGWIN__) && !defined(_WIN32)
+         int fflags;
+ 
+         if ((fflags = fcntl(fd, F_GETFL)) < 0)

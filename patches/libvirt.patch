@@ -1,0 +1,36 @@
+--- a/src/access/meson.build
++++ b/src/access/meson.build
+@@ -69,7 +69,7 @@
+   'org.libvirt.api.policy.in',
+   input: access_perm_h,
+   output: 'org.libvirt.api.policy.in',
+-  command: [ meson_python_prog, python3_prog, genpolkit_prog, '@INPUT@' ],
++  command: [ genpolkit_prog, '@INPUT@' ],
+   capture: true,
+   build_by_default: true,
+ )
+--- a/src/rpc/virnetlibsshsession.c
++++ b/src/rpc/virnetlibsshsession.c
+@@ -18,6 +18,9 @@
+  * <http://www.gnu.org/licenses/>.
+  */
+ #include <config.h>
++#ifdef _WIN32
++# include <io.h>
++#endif
+ #include <libssh/libssh.h>
+ 
+ #include "virnetlibsshsession.h"
+@@ -1062,7 +1065,11 @@
+         goto error;
+ 
+     /* set the socket FD for the libssh session */
+-    if ((ret = ssh_options_set(sess->session, SSH_OPTIONS_FD, &sock)) < 0)
++    socket_t nativeSock = sock;
++#ifdef _WIN32
++    nativeSock = (socket_t) _get_osfhandle(sock);
++#endif
++    if ((ret = ssh_options_set(sess->session, SSH_OPTIONS_FD, &nativeSock)) < 0)
+         goto error;
+ 
+     /* open session */

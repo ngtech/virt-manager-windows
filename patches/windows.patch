@@ -1,0 +1,190 @@
+--- a/virtManager/engine.py
++++ b/virtManager/engine.py
+@@ -115,6 +115,10 @@
+             self.idle_add(self._autostart_conns)
+ 
+         if not self.config.get_conn_uris() and not cliuri:
++            import sys
++            if sys.platform == "win32":
++                self._get_manager()
++                return
+             # Only add default if no connections are currently known
+             manager = self._get_manager()
+             manager.set_startup_error(_("Checking for virtualization packages..."))
+@@ -207,7 +211,7 @@
+             self._application.add_window(Gtk.Window())
+ 
+     def _init_gtk_application(self):
+-        self._application = Gtk.Application(application_id="org.virt-manager.virt-manager", flags=0)
++        self._application = Gtk.Application(application_id="org.virt-manager.virt-manager.UCRT64", flags=0)
+         self._application.register(None)
+         self._application.connect("activate", self._on_gtk_application_activated)
+ 
+--- a/virtManager/createconn.py
++++ b/virtManager/createconn.py
+@@ -131,7 +131,7 @@
+         self.widget("autoconnect").set_sensitive(True)
+         self.widget("autoconnect").set_active(True)
+         self.widget("hostname").set_text("")
+-        self.widget("connect-remote").set_active(False)
++        self.widget("connect-remote").set_active(os.name == "nt")
+         self.widget("username-entry").set_text("")
+         self.widget("uri-entry").set_text("")
+         self.connect_remote_toggled(self.widget("connect-remote"))
+@@ -216,7 +216,8 @@
+         addrstr += host
+ 
+         if is_remote:
+-            hoststr = "+ssh://" + addrstr + "/"
++            transport = "libssh" if os.name == "nt" else "ssh"
++            hoststr = "+" + transport + "://" + addrstr + "/"
+         else:
+             hoststr = ":///"
+ 
+@@ -226,6 +227,8 @@
+         elif hv == HV_QEMU_SESSION:
+             uri += "session"
+ 
++        if is_remote and os.name == "nt":
++            uri += "?sshauth=keyboard-interactive,password"
+         return uri
+ 
+     def validate(self):
+--- a/virtManager/virtmanager.py
++++ b/virtManager/virtmanager.py
+@@ -116,6 +116,8 @@
+ 
+ 
+ def do_we_fork(options):
++    if sys.platform == "win32":
++        return False
+     if options.debug or options.no_fork:
+         return False
+     if options.fork:
+@@ -302,7 +304,8 @@
+         log.debug("Received KeyboardInterrupt. Exiting application.")
+         engine.exit_app()
+ 
+-    GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, signal.SIGINT, _sigint_handler, None)
++    if sys.platform != "win32":
++        GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, signal.SIGINT, _sigint_handler, None)
+ 
+     engine.start(options.uri, show_window, domain, skip_autostart)
+ 
+--- a/virtManager/createvm.py
++++ b/virtManager/createvm.py
+@@ -1227,7 +1227,7 @@
+         # Auto-generate a path if not specified
+         if enable_src and not self.widget("install-oscontainer-fs").get_text():
+             fs_dir = ["/var/lib/libvirt/filesystems/"]
+-            if os.geteuid() != 0:
++            if not hasattr(os, "geteuid") or os.geteuid() != 0:
+                 fs_dir = [os.path.expanduser("~"), ".local/share/libvirt/filesystems/"]
+ 
+             guest = self._gdata.build_guest()
+--- a/virtManager/details/serialcon.py
++++ b/virtManager/details/serialcon.py
+@@ -11,14 +11,11 @@
+ 
+ from virtinst import log
+ 
+-# We can use either 2.91 or 2.90. This is just to silence runtime warnings
+ try:
+     gi.require_version("Vte", "2.91")
+-    log.debug("Using VTE API 2.91")
+-except ValueError:  # pragma: no cover
+-    gi.require_version("Vte", "2.90")
+-    log.debug("Using VTE API 2.90")
+-from gi.repository import Vte
++    from gi.repository import Vte
++except (ImportError, ValueError):
++    Vte = None
+ 
+ import libvirt
+ 
+@@ -192,6 +189,8 @@
+ 
+     @staticmethod
+     def get_serialcon_devices(vm):
++        if Vte is None:
++            return []
+         serials = vm.xmlobj.devices.serial
+         consoles = vm.xmlobj.devices.console
+         if serials and vm.serial_is_console_dup(serials[0]):
+--- a/virtinst/_progresspriv.py
++++ b/virtinst/_progresspriv.py
+@@ -10,16 +10,19 @@
+ # we are just copying this for now.
+ 
+ 
+-import fcntl
+ import struct
+ import sys
+-import termios
+ import time
+ 
+ 
+ # Code from https://mail.python.org/pipermail/python-list/2000-May/033365.html
+ def terminal_width(fd=1):
+     """Get the real terminal width"""
++    if sys.platform == "win32":
++        import shutil
++        return shutil.get_terminal_size().columns
++    import fcntl
++    import termios
+     try:
+         buf = "abcdefgh"
+         buf = fcntl.ioctl(fd, termios.TIOCGWINSZ, buf)
+--- a/virtinst/capabilities.py
++++ b/virtinst/capabilities.py
+@@ -6,7 +6,6 @@
+ # This work is licensed under the GNU GPLv2 or later.
+ # See the COPYING file in the top-level directory.
+ 
+-import pwd
+ 
+ from .logger import log
+ from .xmlbuilder import XMLBuilder, XMLChildProperty, XMLProperty
+@@ -68,6 +67,7 @@
+             #   <baselabel type='qemu'>+107:+107</baselabel>
+             # </secmodel>
+             try:
++                import pwd
+                 uid = int(label.split(":")[0].replace("+", ""))
+                 user = pwd.getpwuid(uid)[0]
+                 return user, uid
+--- a/virtinst/connection.py
++++ b/virtinst/connection.py
+@@ -375,7 +375,7 @@
+         if self.get_uri_path() == "/session":
+             return False
+         if self.get_uri_path() == "/embed":
+-            return os.getuid() == 0
++            return hasattr(os, "getuid") and os.getuid() == 0
+         return True
+ 
+     def is_unprivileged(self):
+--- a/virtinst/install/unattended.py
++++ b/virtinst/install/unattended.py
+@@ -9,7 +9,6 @@
+ import getpass
+ import locale
+ import os
+-import pwd
+ import re
+ import tempfile
+ 
+@@ -26,7 +25,12 @@
+ 
+ def _login_from_hostuser():
+     hostuser = getpass.getuser()
+-    realname = pwd.getpwnam(hostuser).pw_gecos
++    try:
++        import pwd
++    except ImportError:
++        realname = hostuser
++    else:
++        realname = pwd.getpwnam(hostuser).pw_gecos
+     if not _is_user_login_safe(hostuser):
+         return None, None  # pragma: no cover
+     return hostuser, realname  # pragma: no cover

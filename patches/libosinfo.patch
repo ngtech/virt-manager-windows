@@ -1,0 +1,32 @@
+--- a/osinfo/meson.build
++++ b/osinfo/meson.build
+@@ -191,7 +191,7 @@
+     libosinfo_enum_types,
+ ]
+ 
+-if host_machine.system() != 'windows'
++if enable_introspection
+     if enable_introspection
+         libosinfo_gir = gnome.generate_gir(
+             libosinfo,
+--- a/osinfo/osinfo_loader.c
++++ b/osinfo/osinfo_loader.c
+@@ -569,6 +569,9 @@
+     }
+     g_free(suffix);
+ 
++#ifdef G_OS_WIN32
++    g_strdelimit(name, "/", G_DIR_SEPARATOR);
++#endif
+     if (!g_str_equal(extension ? reldir : relpath, name)) {
+         g_warning("Entity %s must be in file %s not %s",
+                   id, name, extension ? reldir : relpath);
+@@ -1902,7 +1905,7 @@
+ }
+ 
+ static void
+-catchXMLError(void *ctx, const char *msg ATTRIBUTE_UNUSED, ...)
++catchXMLError(void *ctx, const char *msg G_GNUC_UNUSED, ...)
+ {
+     xmlParserCtxtPtr ctxt = (xmlParserCtxtPtr) ctx;
+ 
