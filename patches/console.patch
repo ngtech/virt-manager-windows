@@ -1,3 +1,39 @@
+--- a/virtManager/connection.py
++++ b/virtManager/connection.py
+@@ -159,6 +159,7 @@
+         self._uri = uri
+         vmmGObject.__init__(self)
+ 
++        self.console_key = None
+         self._state = self._STATE_DISCONNECTED
+         self._backend = virtinst.VirtinstConnection(self._uri)
+         self._closing = False
+@@ -854,6 +855,9 @@
+         self.idle_add(self.close)
+ 
+     def close(self):
++        if self.console_key is not None:
++            self.console_key.close()
++            self.console_key = None
+         if not self.is_disconnected():
+             log.debug("conn.close() uri=%s", self.get_uri())
+         self._closing = True
+@@ -937,7 +941,14 @@
+                 lerr = libvirt.libvirtError("fake session error")
+                 lerr.err = [libvirt.VIR_ERR_AUTH_FAILED, None, "fake session error not authorized"]
+                 raise lerr
+-            self._backend.open(cb, data)
++            if self.get_uri_transport() == "libssh":
++                from .details.libsshconsole import ConnectionKey
++
++                key = ConnectionKey(self.get_uri())
++                self.console_key = key
++                key.open_manager(self._backend, cb, data)
++            else:
++                self._backend.open(cb, data)
+             return True, None
+         except Exception as e:
+             exc = e
 --- a/virtManager/details/sshtunnels.py
 +++ b/virtManager/details/sshtunnels.py
 @@ -31,6 +31,7 @@
@@ -27,7 +63,7 @@
 +        if ginfo.transport == "libssh" and ginfo.need_tunnel():
 +            from .libsshconsole import LibSSHConsole
 +
-+            self._tunnels = LibSSHConsole(ginfo)
++            self._tunnels = LibSSHConsole(ginfo, vm.conn.console_key)
 +        else:
 +            self._tunnels = SSHTunnels(ginfo)
          self._keyboard_grab = False

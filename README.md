@@ -20,7 +20,7 @@ The virt-manager changes are GPL-2.0-or-later, see COPYING. Upstream projects re
 
 ## Graphical consoles over libssh
 
-For a loopback-only SPICE or VNC TCP display, the viewer opens one additional SSH session and forwards each display channel using direct-tcpip. The GTK viewer receives a connected socket pair. The console requires the host key to be present in known_hosts and the server to allow forwarding to the display port. Enter the key passphrase again when opening a console. Closing the viewer releases its SSH session.
+For a loopback-only SPICE or VNC TCP display, the viewer opens one additional SSH session and forwards each display channel using direct-tcpip. The GTK viewer receives a connected socket pair. The console requires the host key to be present in known_hosts and the server to allow forwarding to the display port. With an explicit keyfile and sshauth=privkey, enter the passphrase once at manager login. The connection holds a native libssh key in memory until disconnect. Each console verifies the host key independently and borrows a temporary key copy during authentication. Other authentication methods may prompt separately. Closing the viewer releases its SSH session.
 
 Example custom URI, with placeholders for the account, host and local files
 
@@ -33,4 +33,4 @@ Use the Windows paths to your own files. The console supports explicit private k
     pacman -S --needed mingw-w64-ucrt-x86_64-python-paramiko
     python -m unittest -v test_console
 
-The tests run a temporary SSH fixture on loopback with throwaway keys. They exercise host verification, concurrent display channels, byte transfer, cleanup and the initial SPICE client handshake. A successful test does not establish a live VM session.
+Run the tests after building the Python bindings. The tests run a temporary SSH fixture on loopback with throwaway keys. They exercise host verification, concurrent display channels, byte transfer, cleanup and the initial SPICE client handshake. A successful test does not establish a live VM session.

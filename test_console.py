@@ -5,6 +5,7 @@ import os
 from contextlib import suppress
 from pathlib import Path
 import socket
+import sys
 import tempfile
 import threading
 from types import SimpleNamespace
@@ -15,6 +16,8 @@ from urllib.parse import urlencode
 import paramiko
 
 import libsshconsole
+
+sys.path.insert(0, str(Path(__file__).parent / "build/bindings"))
 
 
 class DisplayServer(paramiko.ServerInterface):
@@ -52,7 +55,13 @@ def echo(channel, headers):
 
 
 def serve(listener, hostkey, server):
-    with listener.accept()[0] as peer, paramiko.Transport(peer) as transport:
+    try:
+        peer, _ = listener.accept()
+    except OSError:
+        if listener.fileno() == -1:
+            return  # Failed manager login closed the fixture before forwarding.
+        raise
+    with peer, paramiko.Transport(peer) as transport:
         transport.add_server_key(hostkey)
         transport.start_server(server=server)
         while transport.is_active():
@@ -70,18 +79,66 @@ class ForwardingTest(unittest.TestCase):
         self.addCleanup(listener.close)
         port = listener.getsockname()[1]
         hostkey = paramiko.RSAKey.generate(2048)
-        client = paramiko.RSAKey.generate(2048)
+        from cryptography.hazmat.primitives import serialization
+        from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+
         keyfile = home / "testkey"
-        client.write_private_key_file(str(keyfile), password="fixture")
+        keyfile.write_bytes(Ed25519PrivateKey.generate().private_bytes(
+            serialization.Encoding.PEM, serialization.PrivateFormat.OpenSSH,
+            serialization.BestAvailableEncryption(b"fixture")))
+        client = paramiko.Ed25519Key.from_private_key_file(str(keyfile), password="fixture")
         self.known = home / "known_hosts"
         self.known.write_text(f"[127.0.0.1]:{port} ssh-rsa {hostkey.get_base64()}\n")
         self.server = DisplayServer(client)
         threading.Thread(target=serve, args=(listener, hostkey, self.server), daemon=True).start()
-        query = urlencode(dict(keyfile=str(keyfile), known_hosts=str(self.known)))
+        query = urlencode(dict(sshauth="privkey", keyfile=str(keyfile), known_hosts=str(self.known)))
         self.info = SimpleNamespace(console_uri=f"qemu+libssh://viewer@127.0.0.1:{port}/system?{query}",
                                     gaddr="127.0.0.1", gport="5901")
         self.tunnel = libsshconsole.LibSSHConsole(self.info)
         self.addCleanup(self.stop_tunnel)
+
+    def manager_login(self, fail=False):
+        import libvirt
+        uri = self.info.console_uri
+        key = libsshconsole.ConnectionKey(uri)
+        self.addCleanup(key.close)
+        self.tunnel.connection_key = key
+        prompts = []
+
+        def prompt(creds, data):
+            prompts.append(creds[0][1])
+            creds[0][4] = "fixture"
+            return 0
+
+        def open_backend(callback, data):
+            creds = [[libvirt.VIR_CRED_NOECHOPROMPT, "Passphrase", None, None, None]]
+            self.assertEqual(callback(creds, data), 0)
+            self.assertIsNone(key.duplicate(uri))
+            if fail:
+                raise RuntimeError("Login failed")
+
+        backend = SimpleNamespace(open=open_backend)
+        key.open_manager(backend, prompt, None)
+        self.assertEqual(prompts, ["Passphrase"])
+        return key
+
+    @patch.object(libsshconsole, "_ask", side_effect=AssertionError("unexpected prompt"))
+    def test_one_prompt(self, ask):
+        key = self.manager_login()
+        stream = self.viewer()
+        stream.sendall(b"hello")
+        self.assertEqual(stream.recv(5), b"hello", self.tunnel.error)
+        ask.assert_not_called()
+        with self.assertRaises(RuntimeError):
+            key.duplicate(self.info.console_uri.replace("viewer@", "other@"))
+        key.close()
+        with self.assertRaises(RuntimeError):
+            key.duplicate(self.info.console_uri)
+
+    def test_failed_manager_login(self):
+        with self.assertRaisesRegex(RuntimeError, "Login failed"):
+            self.manager_login(fail=True)
+        self.assertIsNone(self.tunnel.connection_key.duplicate(self.info.console_uri))
 
     def stop_tunnel(self):
         self.tunnel.close_all()

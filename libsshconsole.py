@@ -42,6 +42,7 @@ _blocking = _bind("set_blocking", None, _handle, _int)
 _fd = _bind("get_fd", c.c_size_t if os.name == "nt" else _int, _handle)
 _import_key = _bind("pki_import_privkey_file", _int, _string, _string,
                     _AUTH_CALLBACK, _handle, c.POINTER(_handle))
+_key_dup = _bind("key_dup", _handle, _handle)
 _key_free = _bind("key_free", None, _handle)
 _auth_key = _bind("userauth_publickey", _int, _handle, _string, _handle)
 _auth_password = _bind("userauth_password", _int, _handle, _string, _string)
@@ -67,7 +68,70 @@ def _ask(prompt):
     return credentials[0][4].encode("utf-8")
 
 
-def _authenticate(session, host, user, query):
+class ConnectionKey:
+    """An unlocked libssh key owned by exactly one manager connection."""
+
+    def __init__(self, uri):
+        self.uri = uri
+        self._lock = threading.Lock()
+        self._key = None
+        self._closed = False
+
+    def open_manager(self, backend, prompt, data):
+        import libvirt
+
+        query = parse_qs(urlsplit(self.uri).query)
+        keyfile = query.get("keyfile", [None])[0]
+        if not keyfile or query.get("sshauth") != ["privkey"]:
+            return backend.open(prompt, data)
+
+        pending = _handle()
+
+        def authenticate(creds, cbdata):
+            result = prompt(creds, cbdata)
+            if result != 0 or len(creds) != 1 or pending.value:
+                return result
+            kind, label, _, _, answer = creds[0]
+            if (kind in (libvirt.VIR_CRED_NOECHOPROMPT, libvirt.VIR_CRED_PASSPHRASE)
+                    and label.rstrip(": ").casefold() == "passphrase" and answer):
+                # Import during the original dialog callback. The answer stays
+                # with libvirt and is never retained by the connection.
+                rc = _import_key(os.fsencode(keyfile), answer.encode("utf-8"),
+                                 _AUTH_CALLBACK(), None, c.byref(pending))
+                if rc != 0:
+                    log.debug("Console key unavailable; use a separate prompt")
+            return result
+
+        try:
+            backend.open(authenticate, data)
+            with self._lock:
+                if not self._closed and pending.value:
+                    self._key = pending.value
+                    pending.value = None
+        finally:
+            if pending.value:
+                _key_free(pending)
+
+    def duplicate(self, uri):
+        with self._lock:
+            if self._closed or uri != self.uri:
+                raise RuntimeError("Console connection has changed or closed")
+            if self._key:
+                key = _key_dup(self._key)
+                if not key:
+                    raise RuntimeError("Cannot allocate a console SSH key")
+                return key
+            return None
+
+    def close(self):
+        with self._lock:
+            self._closed = True
+            if self._key:
+                _key_free(self._key)
+                self._key = None
+
+
+def _authenticate(session, host, user, query, shared_key):
     keyfile = query.get("keyfile", [None])[0]
     if not keyfile:
         if "password" not in query.get("sshauth", [""])[0].split(","):
@@ -88,9 +152,13 @@ def _authenticate(session, host, user, query):
         except Exception:
             return -1
 
-    key = _handle()
-    if _import_key(os.fsencode(keyfile), None, unlock, None, c.byref(key)) != 0:
-        raise RuntimeError("Could not unlock the console SSH key")
+    key = shared_key
+    if not key:
+        key = _handle()
+        if _import_key(os.fsencode(keyfile), None, unlock, None, c.byref(key)) != 0:
+            raise RuntimeError("Could not unlock the console SSH key")
+    else:
+        log.debug("Using the active connection's key for console SSH")
     try:
         if _auth_key(session, None, key) != 0:
             raise RuntimeError("Console SSH key authentication failed")
@@ -104,7 +172,7 @@ def _check(session, result):
         raise RuntimeError(detail.decode("utf-8", "replace"))
 
 
-def _login(session, uri):
+def _login(session, uri, connection_key=None):
     parsed = urlsplit(uri)
     query = parse_qs(parsed.query)
     host = parsed.hostname
@@ -125,7 +193,9 @@ def _login(session, uri):
     _check(session, _connect(session))
     if _known_host(session) != _KNOWN_HOST_OK:
         raise RuntimeError("Console SSH host key is unknown or has changed")
-    _authenticate(session, host, user, query)
+    # Verify the host before acquiring a short-lived copy for this worker.
+    key = connection_key.duplicate(uri) if connection_key else None
+    _authenticate(session, host, user, query, key)
 
 
 class _Stream:
@@ -187,7 +257,8 @@ class _Stream:
 class LibSSHConsole:
     """One worker owns the session and all its channels for a single viewer."""
 
-    def __init__(self, info):
+    def __init__(self, info, connection_key=None):
+        self.connection_key = connection_key
         self.uri = info.console_uri
         self.address = info.gaddr
         self.port = int(info.gport or 0)
@@ -237,7 +308,7 @@ class LibSSHConsole:
                     raise RuntimeError("Cannot allocate SSH session")
                 cleanup.callback(_free, session)
                 cleanup.callback(_disconnect, session)
-                _login(session, self.uri)
+                _login(session, self.uri, self.connection_key)
                 log.debug("Console libssh session authenticated")
                 self._pump(session)
         except Exception as exc:
