@@ -4,6 +4,19 @@ Experimental portable virt-manager 5.1.0 for managing remote libvirt hosts. Buil
 
 ## Install and run
 
+### Install with Scoop
+
+With [Scoop](https://scoop.sh/) installed, run these commands in PowerShell. Add the [ngtech bucket](https://github.com/ngtech/scoop-bucket) once.
+
+```powershell
+scoop bucket add ngtech https://github.com/ngtech/scoop-bucket
+scoop install ngtech/virt-manager
+```
+
+Open **Virtual Machine Manager** from the Start menu or run `virt-manager` from PowerShell.
+
+### Install from the portable ZIP
+
 1. Download the ZIP and its matching .sha256 file together. Verify the SHA-256 from PowerShell before extracting.
 
    ```powershell
