@@ -52,6 +52,8 @@ def assemble(app):
     closure()
     from portable import prepare
     prepare(r)
+    from compliance import attach
+    attach(r)
 def closure():
     files={p.name.lower():p for p in (u/'bin').glob('*.dll')}
     pending=[f for f in r.rglob('*') if f.suffix.lower() in ('.pyd','.dll','.exe')]
@@ -68,7 +70,7 @@ def closure():
             elif name not in files and not name.startswith(('api-ms-','ext-ms-')) and not (Path(os.environ['SystemRoot'])/'System32'/name).exists():
                 raise RuntimeError('Unresolved import: '+name)
 def archive():
-    path=out/'virt-manager-5.1.0-win.1-x64.zip'
+    path=out/'virt-manager-5.1.0-win.2-x64.zip'
     with zipfile.ZipFile(path,'w',zipfile.ZIP_DEFLATED,compresslevel=6) as z:
         for f in sorted(r.rglob('*')):
             if f.is_file(): z.write(f,Path('virt-manager')/f.relative_to(r))

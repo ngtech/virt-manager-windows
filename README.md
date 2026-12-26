@@ -1,13 +1,13 @@
 # virt-manager for Windows x64
 
-Experimental portable virt-manager 5.1.0 for managing remote libvirt hosts. Built for Windows x64 with MSYS2 UCRT64. Tested on Windows 11 x64. No separate Python or MSYS2 installation is required to run the extracted application.
+Experimental portable virt-manager 5.1.0 for managing remote libvirt hosts. Built for Windows x64 with MSYS2 UCRT64. Tested on Windows 11 x64. Extract the binary ZIP only. The companion sources ZIP is for rebuilding. No separate Python or MSYS2 installation is required to run the extracted application.
 
 ## Install and run
 
 1. Download the ZIP and its matching .sha256 file together. Verify the SHA-256 from PowerShell before extracting.
 
    ```powershell
-   $zip = 'virt-manager-5.1.0-win.1-x64.zip'
+   $zip = 'virt-manager-5.1.0-win.2-x64.zip'
    if ((Get-FileHash $zip).Hash -ne ((Get-Content "$zip.sha256" -Raw) -split '\s+')[0]) { throw 'Checksum mismatch' }
    Expand-Archive $zip -DestinationPath .\portable
    ```
@@ -30,7 +30,7 @@ Use a remote libvirt server with SSH forwarding permitted. The client includes n
 
 ## Build from source
 
-Use a fresh checkout in a short NTFS path and an updated **MSYS2 UCRT64** shell. The build downloads and checks five source archives, restores a pinned PCI ID snapshot, applies patches and builds the native components. The full environment snapshot in ucrt64-inventory.txt includes optional tools. MSYS2 is rolling, so future package upgrades can change the result.
+Use a fresh checkout in a short NTFS path and an updated **MSYS2 UCRT64** shell. The build downloads and checks five source archives, restores pinned PCI and USB ID snapshots, applies patches and builds the native components. The full environment snapshot in ucrt64-inventory.txt includes optional tools. MSYS2 is rolling, so future package upgrades can change the result.
 
 ```bash
 pacman -Syu
