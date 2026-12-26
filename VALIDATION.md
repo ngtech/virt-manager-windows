@@ -2,6 +2,13 @@
 
 The Windows agent candidate is 75,949,007 bytes. SHA-256 is 24f26cb1896f870e8b4c34fe9f47b2c50558b5bb3d01c09729da418cc4eb7eb1.
 
+The published `v5.1.0-win.3` release is the clean rebuild of commit `63d8c7ad97deac293ccb53696db18e54a5ae808a`:
+
+- `virt-manager-5.1.0-win.3-x64.zip`: 75,949,136 bytes, SHA-256 `03dc974619e0b38bf5b4d2f0fd3c3a13938ad6be8c40ac610bdd53cb9d72b13d`
+- `virt-manager-5.1.0-win.3-sources.zip`: 836,488,727 bytes, SHA-256 `1d76464117e8c6ad5ce9ee76e42b7fc1d4d0f74ff4e3e8f299f1339bed028b45`
+
+Post-release source updates on `main` (`ERROR_PIPE_BUSY` retry in `patches/libssh-agent.patch` and `CREATE_NO_WINDOW` in `launch.py`) are queued for the next Windows rebuild and have not yet been rebuilt or live-tested on Windows.
+
 ## Agent build and live validation
 
 Built libssh 0.12.2 with CMake 3.31.6 and Ninja from the verified MSYS2 source archive, and recompiled libvirt in the clean win.2 build tree after enabling the agent path. Added the private DLLs and updated viewer module to a copy of that runtime. Reapplying both native agent patches to fresh inputs reproduced the compiled source files. The combined build script has not been run end to end on a second PC.

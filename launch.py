@@ -25,7 +25,7 @@ os.environ.update(
 if sys.stderr is None:
     sys.stdout=sys.stderr=(state/'launcher.log').open('w',encoding='utf-8',buffering=1)
 with tempfile.NamedTemporaryFile(dir=state/'cache',delete=False) as tmp:
-    subprocess.run([binpath/'gdk-pixbuf-query-loaders.exe'],stdout=tmp,check=True)
+    subprocess.run([binpath/'gdk-pixbuf-query-loaders.exe'],stdout=tmp,check=True,creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0))
 cache=state/'cache/loaders.cache'
 os.replace(tmp.name,cache)
 os.environ['GDK_PIXBUF_MODULE_FILE']=str(cache)
