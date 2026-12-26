@@ -41,6 +41,11 @@ glib-compile-schemas data
 cd "$root"
 bash build-libvirt.sh
 bash build-osinfo.sh
-curl -fsSL https://pci-ids.ucw.cz/v2.2/pci.ids -o build/local/share/libosinfo/pci.ids
+gzip -dc inputs/pci.ids.gz > build/local/share/libosinfo/pci.ids
+echo "852fa3ca8a87c907bf470a23fccb4ce1482c56a0b6e2c6d1a22fc2fbbc6bfef4  build/local/share/libosinfo/pci.ids" | sha256sum -c -
 bash build-python.sh
-python launch.py --version
+python -B scripts/package.py
+cd dist/virt-manager
+bin/python.exe -I -B launch.py --version
+bin/python.exe -I -B launch.py --smoke-test
+bin/python.exe -I -B ../../scripts/gui_smoke.py
