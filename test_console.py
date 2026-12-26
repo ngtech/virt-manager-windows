@@ -208,5 +208,32 @@ class ForwardingTest(unittest.TestCase):
         self.assertFalse(self.server.destinations)
 
 
+class AgentTest(unittest.TestCase):
+    @patch.object(libsshconsole, "_ask", side_effect=AssertionError("unexpected password"))
+    @patch.object(libsshconsole, "_auth_agent", return_value=0)
+    def test_agent_success_and_lock(self, agent, ask):
+        query = {"sshauth": ["agent"]}
+        libsshconsole._authenticate(42, "host.example", "viewer", query, None)
+        agent.assert_called_once_with(42, None)
+        agent.return_value = -1
+        with self.assertRaisesRegex(RuntimeError, "Unlock KeePassXC"):
+            libsshconsole._authenticate(42, "host.example", "viewer", query, None)
+        ask.assert_not_called()
+
+    def test_ambiguous_key_rejected(self):
+        key = libsshconsole.ConnectionKey("qemu+libssh://viewer@host.example/system?sshauth=agent&keyfile=invalid")
+        with self.assertRaisesRegex(ValueError, "without a keyfile"):
+            key.open_manager(None, None, None)
+
+    @patch.object(libsshconsole, "_auth_agent")
+    @patch.object(libsshconsole, "_known_host", return_value=0)
+    @patch.object(libsshconsole, "_connect", return_value=0)
+    @patch.object(libsshconsole, "_option", return_value=0)
+    def test_reject_unknown_host_before_agent(self, option, connect, known, agent):
+        with self.assertRaisesRegex(RuntimeError, "host key"):
+            libsshconsole._login(42, "qemu+libssh://viewer@host.example/system?sshauth=agent")
+        agent.assert_not_called()
+
+
 if __name__ == "__main__":
     unittest.main()

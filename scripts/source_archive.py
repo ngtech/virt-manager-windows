@@ -24,7 +24,7 @@ def main(build,packages,out):
     raw=subprocess.check_output(['git','archive','--format=zip','HEAD'],cwd=repo)
     commit=subprocess.check_output(['git','rev-parse','HEAD'],cwd=repo).decode().strip()
     out.mkdir(exist_ok=True,parents=True)
-    path=out/'virt-manager-5.1.0-win.2-sources.zip'
+    path=out/'virt-manager-5.1.0-win.3-sources.zip'
     prefix='virt-manager-windows/'
     hashes=[]
     with zipfile.ZipFile(path,'w') as bundle, zipfile.ZipFile(io.BytesIO(raw)) as port:

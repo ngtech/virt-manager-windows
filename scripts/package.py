@@ -34,14 +34,14 @@ def assemble(app):
         copy(repo/name,r/name)
     for name in 'python.exe pythonw.exe gdk-pixbuf-query-loaders.exe libgtk-3-0.dll libgtksourceview-3.0-1.dll libgtk-vnc-2.0-0.dll libspice-client-gtk-3.0-5.dll libgirepository-1.0-1.dll libgirepository-2.0-0.dll libvirt-gobject-1.0-0.dll librsvg-2-2.dll'.split():
         if (u/'bin'/name).exists(): copy(u/'bin'/name,r/'bin'/name)
-    for path in ['native/bin/libvirt-0.dll','local/bin/libosinfo-1.0-0.dll']:
+    for path in ['native/bin/libssh.dll','native/bin/libvirt-0.dll','local/bin/libosinfo-1.0-0.dll']:
         dest = r/'bin'/Path(path).name
         copy(b/path,dest)
         subprocess.run([u/'bin/strip.exe','--strip-debug',dest],check=True)
         raw = dest.read_bytes()
         # Preserve PE section offsets. Expand the relative current-directory
         # component with redundant separators to match the old prefix size.
-        for root in (b/'native/prefix',b/'local',b):
+        for root in (b/'native/prefix',b/'local',b/'libssh-0.12.2',b):
             for prefix in (str(root),root.as_posix()):
                 old=prefix.encode()
                 raw=raw.replace(old,b'.'+b'/'*(len(old)-2)+b'.')
@@ -70,7 +70,7 @@ def closure():
             elif name not in files and not name.startswith(('api-ms-','ext-ms-')) and not (Path(os.environ['SystemRoot'])/'System32'/name).exists():
                 raise RuntimeError('Unresolved import: '+name)
 def archive():
-    path=out/'virt-manager-5.1.0-win.2-x64.zip'
+    path=out/'virt-manager-5.1.0-win.3-x64.zip'
     with zipfile.ZipFile(path,'w',zipfile.ZIP_DEFLATED,compresslevel=6) as z:
         for f in sorted(r.rglob('*')):
             if f.is_file(): z.write(f,Path('virt-manager')/f.relative_to(r))

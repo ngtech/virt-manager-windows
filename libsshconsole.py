@@ -45,6 +45,7 @@ _import_key = _bind("pki_import_privkey_file", _int, _string, _string,
 _key_dup = _bind("key_dup", _handle, _handle)
 _key_free = _bind("key_free", None, _handle)
 _auth_key = _bind("userauth_publickey", _int, _handle, _string, _handle)
+_auth_agent = _bind("userauth_agent", _int, _handle, _string)
 _auth_password = _bind("userauth_password", _int, _handle, _string, _string)
 _new_channel = _bind("channel_new", _handle, _handle)
 _forward = _bind("channel_open_forward", _int, _handle, _string, _int, _string, _int)
@@ -81,6 +82,10 @@ class ConnectionKey:
         import libvirt
 
         query = parse_qs(urlsplit(self.uri).query)
+        if query.get("sshauth") == ["agent"]:
+            if "keyfile" in query:
+                raise ValueError("Use sshauth=agent without a keyfile")
+            return backend.open(prompt, data)
         keyfile = query.get("keyfile", [None])[0]
         if not keyfile or query.get("sshauth") != ["privkey"]:
             return backend.open(prompt, data)
@@ -132,6 +137,13 @@ class ConnectionKey:
 
 
 def _authenticate(session, host, user, query, shared_key):
+    if query.get("sshauth") == ["agent"]:
+        if "keyfile" in query:
+            raise ValueError("Use sshauth=agent without a keyfile")
+        if _auth_agent(session, None) != 0:
+            raise RuntimeError("SSH agent authentication failed. Unlock KeePassXC and load the host key.")
+        log.debug("Console authenticated with the local SSH agent")
+        return
     keyfile = query.get("keyfile", [None])[0]
     if not keyfile:
         if "password" not in query.get("sshauth", [""])[0].split(","):

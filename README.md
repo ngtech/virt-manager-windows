@@ -7,7 +7,7 @@ Experimental portable virt-manager 5.1.0 for managing remote libvirt hosts. Buil
 1. Download the ZIP and its matching .sha256 file together. Verify the SHA-256 from PowerShell before extracting.
 
    ```powershell
-   $zip = 'virt-manager-5.1.0-win.2-x64.zip'
+   $zip = 'virt-manager-5.1.0-win.3-x64.zip'
    if ((Get-FileHash $zip).Hash -ne ((Get-Content "$zip.sha256" -Raw) -split '\s+')[0]) { throw 'Checksum mismatch' }
    Expand-Archive $zip -DestinationPath .\portable
    ```
@@ -35,7 +35,7 @@ Use a fresh checkout in a short NTFS path and an updated **MSYS2 UCRT64** shell.
 ```bash
 pacman -Syu
 # Reopen UCRT64 if requested, finish updates and then run
-pacman -S --needed make patch rpcsvc-proto curl tar gzip xz coreutils mingw-w64-ucrt-x86_64-{gcc,binutils,meson,ninja,perl,pkgconf,python,python-setuptools,python-pip,python-gobject,python-requests,libvirt,libvirt-glib,gtk3,gtksourceview3,gtk-vnc,spice-gtk,gobject-introspection,libsoup3,libxslt,gettext-tools,python-docutils,libxml2,libssh,adwaita-icon-theme,librsvg}
+pacman -S --needed make patch rpcsvc-proto curl tar gzip xz coreutils mingw-w64-ucrt-x86_64-{gcc,binutils,cmake,openssl,zlib,meson,ninja,perl,pkgconf,python,python-setuptools,python-pip,python-gobject,python-requests,libvirt,libvirt-glib,gtk3,gtksourceview3,gtk-vnc,spice-gtk,gobject-introspection,libsoup3,libxslt,gettext-tools,python-docutils,libxml2,libssh,adwaita-icon-theme,librsvg}
 bash build.sh
 ```
 
@@ -57,7 +57,17 @@ Example custom URI, with placeholders for the account, host and local files
 
     qemu+libssh://user@host.example/system?sshauth=privkey&keyfile=C:/Keys/id_ed25519&known_hosts=C:/Keys/known_hosts
 
-Use the Windows paths to your own files. The console supports explicit private keys or password authentication. Agent-only, keyboard-interactive-only, TLS-only displays and Unix-socket displays are outside this implementation.
+Use the Windows paths to your own files. The console supports an explicit private key, the Windows OpenSSH agent or password authentication. Keyboard-interactive-only, TLS-only displays and Unix-socket displays are outside this implementation.
+
+## Windows OpenSSH agent
+
+Enable the Windows OpenSSH Authentication Agent service. Configure KeePassXC to use OpenSSH, add the host key on database unlock and remove it on lock. After checking the server fingerprint, select a custom URI in the manager.
+
+    qemu+libssh://user@host.example/system?sshauth=agent&known_hosts=C:/Keys/known_hosts
+
+Omit keyfile. Both management and loopback SPICE/VNC use the local Windows agent. No private key file or passphrase is passed to the application in this mode. The agent may offer multiple loaded public identities to the verified host. Load only the intended identities. No agent forwarding is needed. A locked vault cannot initiate a new login after removing the key. Existing authenticated sessions remain connected until closed. Use the explicit privkey URI above for one-prompt mode.
+
+The development build of libssh uses CMake and Ninja. Its source is extracted from the matching MSYS2 source archive using scripts/build-libssh.sh.
 
 ## Local console tests
 

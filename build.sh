@@ -28,6 +28,7 @@ apply_patch_file() {
     patch --batch -d "$1" -p1 < "$root/patches/$2.patch"
 }
 apply_patch_file native/libvirt-12.10.0 libvirt
+apply_patch_file native/libvirt-12.10.0 libvirt-agent
 apply_patch_file libvirt_python-12.10.0 libvirt-python
 apply_patch_file libosinfo-1.12.0 libosinfo
 apply_patch_file virt-manager-5.1.0 windows
@@ -39,6 +40,7 @@ cp -r data/icons/. data/hicolor/
 printf '[config]\nversion = 5.1.0\n' > virtinst/build.cfg
 glib-compile-schemas data
 cd "$root"
+bash scripts/build-libssh.sh
 bash build-libvirt.sh
 bash build-osinfo.sh
 gzip -dc inputs/pci.ids.gz > build/local/share/libosinfo/pci.ids

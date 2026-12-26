@@ -1,0 +1,32 @@
+--- a/src/rpc/virnetlibsshsession.c
++++ b/src/rpc/virnetlibsshsession.c
+@@ -715,9 +715,7 @@
+             break;
+         case VIR_NET_LIBSSH_AUTH_AGENT:
+             /* try to authenticate using ssh-agent */
+-#ifndef WIN32
+             ret = ssh_userauth_agent(sess->session, NULL);
+-#endif
+             if (ret == SSH_AUTH_ERROR) {
+                 errmsg = ssh_get_error(sess->session);
+                 virReportError(VIR_ERR_LIBSSH,
+@@ -877,11 +875,6 @@
+ int
+ virNetLibsshSessionAuthAddAgentAuth(virNetLibsshSession *sess G_GNUC_UNUSED)
+ {
+-#ifdef WIN32
+-    virReportError(VIR_ERR_LIBSSH, "%s",
+-                   _("Agent authentication is not supported on this host"));
+-    return -1;
+-#else
+     virNetLibsshAuthMethod *auth;
+ 
+     virObjectLock(sess);
+@@ -892,7 +885,6 @@
+ 
+     virObjectUnlock(sess);
+     return 0;
+-#endif
+ }
+ 
+ int
